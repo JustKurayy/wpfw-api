@@ -38,6 +38,12 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         });
     }
 
+    public HttpClient CreateHttpsClient() => CreateClient(new WebApplicationFactoryClientOptions
+    {
+        BaseAddress = new Uri("https://localhost"),
+        AllowAutoRedirect = false
+    });
+
     public async Task MigrateDatabaseAsync()
     {
         await using var scope = Services.CreateAsyncScope();

@@ -1,5 +1,7 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WpfwApi.Dtos.Projects;
+using WpfwApi.Security;
 using WpfwApi.Services.Projects;
 
 namespace WpfwApi.Controllers;
@@ -25,6 +27,9 @@ public sealed class ProjectsController(IProjectService projectService) : Control
     }
 
     [HttpPost]
+    [Authorize(Policy = PortfolioAccess.WritePolicy)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProjectResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<ProjectResponse>> Create(
@@ -36,6 +41,9 @@ public sealed class ProjectsController(IProjectService projectService) : Control
     }
 
     [HttpPut("{id:int}")]
+    [Authorize(Policy = PortfolioAccess.WritePolicy)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProjectResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -49,6 +57,9 @@ public sealed class ProjectsController(IProjectService projectService) : Control
     }
 
     [HttpDelete("{id:int}")]
+    [Authorize(Policy = PortfolioAccess.WritePolicy)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)

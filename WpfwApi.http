@@ -1,4 +1,4 @@
-@WpfwApi_HostAddress = http://localhost:5001
+@WpfwApi_HostAddress = https://localhost:7043
 
 GET {{WpfwApi_HostAddress}}/api/projects
 Accept: application/json
