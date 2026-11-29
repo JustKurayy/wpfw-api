@@ -9,7 +9,7 @@ internal static class LocalRoleCommand
     {
         if (args.Length != 3 || args[2] is not (PortfolioAccess.Gast or PortfolioAccess.Editor or PortfolioAccess.Admin))
         {
-            Console.Error.WriteLine("Gebruik: dotnet run --no-launch-profile -- --set-role <email> <Gast|Editor|Admin>");
+            Console.Error.WriteLine("Geen profiel gevonden.");
             return 1;
         }
 
@@ -19,7 +19,7 @@ internal static class LocalRoleCommand
         var user = await users.FindByEmailAsync(args[1]);
         if (user is null)
         {
-            Console.Error.WriteLine("Account niet gevonden. Registreer het account eerst via de API.");
+            Console.Error.WriteLine("Account niet gevonden.");
             return 1;
         }
 
