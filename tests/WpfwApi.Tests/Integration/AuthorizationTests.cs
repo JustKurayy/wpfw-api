@@ -32,6 +32,7 @@ public sealed class AuthorizationTests(SqlServerFixture database) : IClassFixtur
 
         // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Null(response.Headers.Location);
     }
 
     [Theory]
@@ -47,6 +48,7 @@ public sealed class AuthorizationTests(SqlServerFixture database) : IClassFixtur
 
         // Assert
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Null(response.Headers.Location);
     }
 
     [Fact]

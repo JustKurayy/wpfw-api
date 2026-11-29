@@ -32,6 +32,16 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.Cookie.Path = "/";
     options.ExpireTimeSpan = TimeSpan.FromHours(2);
     options.SlidingExpiration = false;
+    options.Events.OnRedirectToLogin = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return Task.CompletedTask;
+    };
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return Task.CompletedTask;
+    };
     options.Events.OnValidatePrincipal = async context =>
     {
         var signIn = context.HttpContext.RequestServices.GetRequiredService<SignInManager<IdentityUser>>();
