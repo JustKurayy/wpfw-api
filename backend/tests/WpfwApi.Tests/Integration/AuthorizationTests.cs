@@ -156,6 +156,34 @@ public sealed class AuthorizationTests(SqlServerFixture database) : IClassFixtur
         Assert.Equal(HttpStatusCode.Forbidden, newSession.StatusCode);
     }
 
+
+    [Fact]
+    public async Task Session_ReturnsIdentityAndRole_UntilLogout()
+    {
+        using var client = database.Factory.CreateHttpsClient();
+        using var beforeLogin = await client.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, beforeLogin.StatusCode);
+
+        var account = await TestAccount.SignInAsync(database.Factory, client, PortfolioAccess.Editor);
+        using var session = await client.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+        Assert.True(session.Headers.CacheControl?.NoStore);
+        var identity = await session.Content.ReadFromJsonAsync<SessionResponse>();
+        Assert.NotNull(identity);
+        Assert.Equal(account.Email, identity.Email);
+        Assert.Equal(PortfolioAccess.Editor, Assert.Single(identity.Roles));
+
+        using var logout = await client.PostAsJsonAsync("/api/auth/logout", new { });
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+
+        using var afterLogout = await client.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, afterLogout.StatusCode);
+        using var write = await SendWriteAsync(client, "DELETE", "projects/1");
+        Assert.Equal(HttpStatusCode.Unauthorized, write.StatusCode);
+    }
+
+    private sealed record SessionResponse(string Email, string[] Roles);
+
     private static async Task<HttpResponseMessage> SendWriteAsync(HttpClient client, string method, string route)
     {
         using var request = new HttpRequestMessage(new HttpMethod(method), $"/api/{route}");

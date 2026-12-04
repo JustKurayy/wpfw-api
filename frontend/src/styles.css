@@ -1,0 +1,44 @@
+:root {
+  font: 16px/1.5 system-ui, sans-serif;
+  color: #202834;
+  background: #f7f8fa;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: #174b91; }
+header { background: white; border-bottom: 1px solid #d5dae1; }
+.header-inner, main { max-width: 62rem; margin-inline: auto; padding: 1rem 1.25rem; }
+.header-inner, nav, .account, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.header-inner { column-gap: 1.5rem; }
+.brand { color: inherit; font-weight: 700; text-decoration: none; }
+nav a[aria-current] { font-weight: 700; }
+.account { margin-left: auto; overflow-wrap: anywhere; }
+main { padding-block: 2rem; }
+h1 { margin: 0 0 1rem; font-size: 2rem; }
+article { margin-top: 1rem; }
+section { margin-block: 1rem; }
+.content-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.muted { color: #465466; }
+.item-list { list-style: none; margin: 1rem 0; padding: 0; }
+.item-list li { padding: .8rem 0; border-top: 1px solid #d5dae1; overflow-wrap: anywhere; }
+.item-list p { margin: .25rem 0 0; }
+form { max-width: 34rem; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: .9rem; justify-items: start; }
+label { width: 100%; display: grid; gap: .3rem; font-weight: 600; }
+input, textarea, button { font: inherit; }
+input, textarea { width: 100%; padding: .55rem .65rem; border: 1px solid #8997aa; border-radius: .25rem; }
+textarea { resize: vertical; }
+button { padding: .45rem .75rem; border: 1px solid transparent; border-radius: .25rem; background: #174b91; color: white; cursor: pointer; }
+button.secondary { color: #202834; background: white; border-color: #8997aa; }
+button.danger { background: #a12525; }
+button:disabled { opacity: .65; cursor: default; }
+:focus-visible { outline: 2px solid #174b91; outline-offset: 3px; }
+.notice, .error { padding: .6rem .8rem; border-left: 3px solid #26704e; background: #e8f4ec; }
+.error { border-color: #a12525; background: #f9eaea; margin-block: .8rem; }
+.error > :first-child { margin-top: 0; }
+.error > :last-child { margin-bottom: 0; }
+@media (max-width: 40rem) {
+  .account { margin-left: 0; }
+  .header-inner { align-items: flex-start; flex-direction: column; }
+}
