@@ -1,5 +1,12 @@
 export async function request(path, { method = 'GET', body, signal } = {}) {
   const hasBody = body !== undefined
+  const headers = new Headers()
+  if (hasBody) headers.set('Content-Type', 'application/json')
+  if (method !== 'GET') {
+    const { token } = await request('/security/csrf', { signal })
+    headers.set('X-CSRF-TOKEN', token)
+  }
+
   let response
 
   try {
@@ -7,7 +14,7 @@ export async function request(path, { method = 'GET', body, signal } = {}) {
       method,
       signal,
       credentials: 'same-origin',
-      headers: hasBody ? { 'Content-Type': 'application/json' } : undefined,
+      headers,
       body: hasBody ? JSON.stringify(body) : undefined,
     })
   } catch (error) {

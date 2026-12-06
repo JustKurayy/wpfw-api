@@ -182,6 +182,23 @@ public sealed class AuthorizationTests(SqlServerFixture database) : IClassFixtur
         Assert.Equal(HttpStatusCode.Unauthorized, write.StatusCode);
     }
 
+    [Fact]
+    public async Task Write_EditorWithoutCsrfToken_ReturnsBadRequest()
+    {
+        using var client = database.Factory.CreateHttpsClient();
+        using var raw = database.Factory.CreateHttpsClient(includeCsrf: false);
+        using var token = await raw.GetAsync("/api/security/csrf");
+        token.EnsureSuccessStatusCode();
+
+        var account = await TestAccount.SignInAsync(database.Factory, client, PortfolioAccess.Editor);
+        using var login = await account.LoginAsync(client);
+        var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")).Split(';')[0];
+        using var request = new HttpRequestMessage(HttpMethod.Delete, "/api/projects/1");
+        request.Headers.Add("Cookie", cookie);
+        using var response = await raw.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     private sealed record SessionResponse(string Email, string[] Roles);
 
     private static async Task<HttpResponseMessage> SendWriteAsync(HttpClient client, string method, string route)

@@ -2,8 +2,7 @@ namespace WpfwApi.Tests.Infrastructure;
 
 public sealed class SqlServerFixture : IAsyncLifetime
 {
-    private readonly string _connectionString =
-        $"Server=localhost\\SQLEXPRESS;Database=WpfwPortfolioTests_{Guid.NewGuid():N};Trusted_Connection=True;TrustServerCertificate=True";
+    private readonly string _connectionString = TestDatabase.CreateConnectionString();
 
     public ApiFactory Factory { get; private set; } = null!;
 

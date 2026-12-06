@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using WpfwApi.Data;
 using WpfwApi.Security;
@@ -6,9 +7,19 @@ using WpfwApi.Services.BlogPosts;
 using WpfwApi.Services.Projects;
 
 var setRole = args is ["--set-role", ..];
-var builder = WebApplication.CreateBuilder(setRole ? [] : args);
+var migrate = args is ["--migrate"];
+var builder = WebApplication.CreateBuilder(setRole || migrate ? [] : args);
 
-builder.Services.AddControllers();
+builder.Services.AddControllersWithViews(options => options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-CSRF-TOKEN";
+    options.Cookie.Name = "__Host-WpfwCsrf";
+    options.Cookie.Path = "/";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+});
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddDbContext<PortfolioDbContext>(options =>
@@ -60,6 +71,13 @@ await using var app = builder.Build();
 if (setRole)
 {
     return await LocalRoleCommand.RunAsync(app.Services, args);
+}
+
+if (migrate)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<PortfolioDbContext>().Database.MigrateAsync();
+    return 0;
 }
 
 if (app.Environment.IsDevelopment())

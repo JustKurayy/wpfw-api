@@ -1,26 +1,49 @@
 # WPFW Portfolio
 
-React-portfoliosite met een ASP.NET Core API, Identity en SQL Server. De openbare site toont projecten en blogposts. Editors en Admins kunnen beide soorten inhoud beheren.
+React-portfoliosite met een ASP.NET Core API, Identity en SQL Server. Projecten en blogposts zijn publiek leesbaar. Editors en Admins kunnen beide soorten inhoud beheren.
 
-## Lokaal starten
+## Lokaal met Docker Compose
 
-Vereisten zijn de .NET 10 SDK, Node.js 22.12 of hoger binnen de 22-reeks (of Node.js 24 LTS), en SQL Server Express op `localhost\SQLEXPRESS`. De API gebruikt de connectionstring `PortfolioDatabase` uit `backend/appsettings.json` met geïntegreerde Windows-aanmelding. Stel `ConnectionStrings__PortfolioDatabase` in voor een afwijkende verbinding. De SQL Server-gebruiker moet voor de migraties en integratietests databases kunnen aanmaken.
-
-Start vanuit de repository in een PowerShell-terminal:
+Vereisten zijn Docker Desktop met Linux-containers en de .NET 10 SDK voor het ontwikkelcertificaat. Voer vanuit de repository uit:
 
 ```powershell
-cd backend
 $certDir = Join-Path $env:USERPROFILE '.aspnet/https'
 New-Item -ItemType Directory -Force $certDir | Out-Null
 dotnet dev-certs https --trust --export-path "$certDir/wpfw-localhost.pem" --format PEM --no-password
+Copy-Item .env.example .env
+```
+
+Vul in `.env` een sterk lokaal SQL-wachtwoord zonder dubbele aanhalingstekens in. Vul bij `WPFW_TLS_DIR` het absolute certificaatpad in met schuine strepen. De privésleutel blijft in je gebruikersmap. `.env` staat in `.gitignore`.
+
+```powershell
+docker compose up -d --wait db
+docker compose build
+docker compose run --rm api --migrate
+docker compose up -d --wait
+docker compose ps
+```
+
+Open [het portfolio](https://localhost:8443). Registreer een account via de website. Wijzig daarna de rol en meld opnieuw aan.
+
+```powershell
+docker compose exec api dotnet WpfwApi.dll --set-role editor@example.test Editor
+docker compose exec api dotnet WpfwApi.dll --set-role admin@example.test Admin
+```
+
+Maak als Editor een project aan en bewaar de detail-URL. Gebruik `docker compose up -d --force-recreate --wait` en open opnieuw dezelfde URL. Het benoemde volume `portfolio-sql` bewaart de data. Bij `docker compose down` blijft het volume behouden.
+
+## Zonder containers ontwikkelen
+
+De API gebruikt standaard `localhost\SQLEXPRESS` met geïntegreerde Windows-aanmelding. Gebruik `ConnectionStrings__PortfolioDatabase` voor een afwijkende verbinding. Genereer voor Vite hetzelfde ontwikkelcertificaat als hierboven.
+
+```powershell
+cd backend
 dotnet tool restore
 dotnet tool run dotnet-ef database update
 dotnet run --launch-profile https
 ```
 
-De certificaatexport is eenmalig. De lokale privésleutel staat buiten de repository. De migraties maken de portfolio- en Identity-tabellen aan en voegen Gast, Editor en Admin toe. Bestaande inhoud blijft beschikbaar. Controleer de backend in [Swagger UI](https://localhost:7043/swagger).
-
-Start in een tweede PowerShell-terminal vanuit de repository:
+De [Swagger UI](https://localhost:7043/swagger) beschrijft de API. Schrijfacties hebben een geldig antiforgery-token en de bijbehorende cookie nodig. Gebruik de React-frontend om deze acties uit te proberen. Start in een tweede terminal vanuit de repository:
 
 ```powershell
 cd frontend
@@ -28,46 +51,78 @@ npm ci
 npm run dev
 ```
 
-Open [WPFW Portfolio](https://localhost:5173). Laat beide terminals draaien. De database kan bij de eerste start leeg zijn. Voeg voor de demonstratie via een Editor- of Admin-account een project en een blogpost toe.
+Open [Vite](https://localhost:5173). Om testrollen te wijzigen gebruik je vanuit `backend` bijvoorbeeld `dotnet run --no-launch-profile -- --set-role editor@example.test Editor`.
 
-## Accounts en testrollen
+## Architectuur en beveiliging
 
-Registreer drie verschillende lokale accounts via de website. Elk nieuw account begint als Gast. Ken daarna vanuit `backend` de gewenste rollen toe met de e-mailadressen van twee van die accounts:
+```text
+Lokaal
+Browser == HTTPS ==> web (Nginx + React)
+                       | /api
+                       v
+                     api (ASP.NET Core + Identity) --> db (SQL Server) --> portfolio-sql
+
+Azure
+GitHub Actions -- tests en build --> ACR (portfolio-web en portfolio-api, tag = commit)
+                                      | beide images
+                                      v
+Browser == HTTPS ==> web (publieke Container App)
+                       | /api via HTTPS
+                       v
+                     api (interne Container App) == SQL via TLS ==> Azure SQL Database
+```
+
+- **Eén publieke origin.** Nginx serveert de React-productiebuild, stuurt `/api` door en zorgt dat rechtstreeks openen van een detailpagina bij React Router uitkomt. In Azure dwingt de publieke ingress HTTPS af en gebruikt Nginx het interne HTTPS-adres van de API.
+- **Opslag buiten de applicatiecontainers.** Dezelfde SQL Server-provider en EF Core-migraties werken lokaal en op Azure SQL. Nieuwe revisies gebruiken dezelfde database. Lokaal bewaart het Compose-volume de data buiten de SQL Server-container.
+- **Identity en CSRF.** Identity kent nieuw geregistreerde accounts de rol Gast toe en gebruikt een cookie met `Secure`, `HttpOnly` en `SameSite=Strict`. De API-client haalt bij schrijfacties een token op via `GET /api/security/csrf` en voegt `X-CSRF-TOKEN` toe. De API controleert het token en de antiforgery-cookie. De autorisatiepolicy geeft 401 zonder sessie of 403 bij onvoldoende rechten. Na een revisiewissel kan opnieuw aanmelden nodig zijn.
+
+## Eerste Azure-inrichting
+
+Gebruik één resource group. Controleer in je studentenabonnement vooraf de regio, rechten en het tegoed. Kies waar beschikbaar de [gratis Azure SQL-optie](https://learn.microsoft.com/azure/azure-sql/database/free-offer) en automatische pauze zodra het gratis tegoed is verbruikt. Een ACR Basic-registry kan kosten maken. Container Apps kan met een minimum van nul replica's terugschalen.
+
+1. Maak een Azure Container Registry met Basic en RBAC-registrymachtigingen. Maak een Container Apps-omgeving voor beide apps. Gebruik Consumption, per app minimaal 0 en maximaal 1 replica.
+2. Maak twee Container Apps met een tijdelijke image op poort 8080, bijvoorbeeld `mcr.microsoft.com/dotnet/samples:aspnetapp`. Geef de API interne ingress op 8080 en de frontend externe ingress op 8080. Houd onveilig HTTP-verkeer uitgeschakeld. Stel voor de frontend `API_UPSTREAM=https://<interne-fqdn-van-de-api>` in. Stel voor de API `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` in.
+3. Maak een beheerde Azure SQL Database. Beperk de SQL-firewall tot de uitgaande IP-adressen van de API-app en eventueel tijdelijk je eigen publieke IP. Stel in de API-app het secret `portfolio-db` in met de Azure SQL-connectionstring, inclusief `Encrypt=True;TrustServerCertificate=False`. Verwijs ernaar via de omgevingsvariabele `ConnectionStrings__PortfolioDatabase` met waarde `secretref:portfolio-db`.
+4. Geef de apps via een managed identity de rol `AcrPull` op de registry. Selecteer de identiteit bij de registryconfiguratie van beide apps. Zie [managed identity voor image pull](https://learn.microsoft.com/azure/container-apps/managed-identity-image-pull).
+5. Maak een tweede user-assigned managed identity voor GitHub Actions. Maak een federated credential met issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange` en subject `repo:JustKurayy/wpfw-api:ref:refs/heads/main`. Geef die identiteit `AcrPush` op ACR en `Container Apps Contributor` op de twee apps of op de resource group. Stel de repositoryvariabelen hieronder in.
+
+| GitHub Actions-variabele | Waarde |
+| --- | --- |
+| `AZURE_CLIENT_ID` | Client-id van de GitHub managed identity |
+| `AZURE_TENANT_ID` | Tenant-id van het Azure-abonnement |
+| `AZURE_SUBSCRIPTION_ID` | Abonnements-id |
+| `AZURE_RESOURCE_GROUP` | Resource group met de Container Apps |
+| `AZURE_API_APP`, `AZURE_WEB_APP` | Namen van de twee Container Apps |
+| `ACR_NAME`, `ACR_LOGIN_SERVER` | Registrynaam en loginserver uit het ACR-overzicht |
+
+### Schema en testrollen
+
+Voer de migraties uit vóór de eerste publicatie en bij schemawijzigingen vóór de bijbehorende appversie. Start lokaal een PowerShell-terminal met toegang tot Azure SQL:
 
 ```powershell
-dotnet run --no-launch-profile -- --set-role editor@example.test Editor
-dotnet run --no-launch-profile -- --set-role admin@example.test Admin
+cd backend
+$env:ConnectionStrings__PortfolioDatabase = Read-Host -MaskInput 'Azure SQL-connectionstring'
+try {
+    dotnet tool restore
+    dotnet tool run dotnet-ef database update
+} finally {
+    $env:ConnectionStrings__PortfolioDatabase = $null
+}
 ```
 
-De rolopdracht gebruikt dezelfde database-instellingen als de API. Meld na een rolwijziging opnieuw aan. Voor verschillende sessies kun je aparte browserprofielen gebruiken. De Identity-wachtwoordregels vragen minimaal twaalf tekens, met een hoofdletter, kleine letter, cijfer en speciaal teken.
-
-## Van React naar SQL Server
+Verwijder na afloop de tijdelijke firewallregel voor je eigen IP. Registreer voor de live demonstratie accounts via de website. Wijzig daarna de testrollen via de console van de actieve API-revisie:
 
 ```text
-React-pagina => fetch /api/... => Vite HTTPS-proxy
-            => ASP.NET Core-controller => EF Core => SQL Server
+dotnet WpfwApi.dll --set-role editor@example.test Editor
+dotnet WpfwApi.dll --set-role admin@example.test Admin
 ```
 
-- **Lezen.** De projectenpagina vraagt via `src/api/content.js` de lijst op met `GET /api/projects`. De projectencontroller leest met EF Core uit SQL Server. React zet het JSON-antwoord in state en toont de links naar de details.
-- **Schrijven.** Het formulier stuurt bijvoorbeeld `POST /api/blogposts` met JSON. De browser stuurt de Identity-cookie mee. De API-authenticatie herkent de gebruiker, en de autorisatiepolicy controleert op Editor of Admin. ASP.NET Core valideert de invoer. EF Core bewaart de blogpost en de API stuurt 201 met het nieuwe item terug. React opent het detail en vraagt het opgeslagen item op.
-- **Sessie.** `POST /api/auth/register` maakt een Gast-account aan. `POST /api/auth/login` zet de sessiecookie. Bij een paginaverversing leest React via `GET /api/auth/me` de huidige gebruiker en rollen of krijgt het 401. `POST /api/auth/logout` wist de sessiecookie. Bij schrijven betekent 401 dat aanmelding nodig is en 403 dat de rol onvoldoende rechten heeft.
+### Publiceren en opnieuw publiceren
 
-## Cookies en deployment
+Open GitHub Actions en voer **Portfolio CI en publicatie** handmatig uit op `main` met `deploy` aangevinkt. `verify` draait de backendtests met tijdelijke SQL Server-databases en voert de React-build uit. `publish` bouwt pas daarna beide images en pusht ze naar ACR met de commit-SHA als tag. `deploy` wijzigt de Container Apps en controleert de website en publieke lijsten via HTTPS.
 
-In ontwikkeling vraagt de browser alles op via `https://localhost:5173`. Vite stuurt `/api` intern door naar `https://localhost:7043` en vertrouwt het geëxporteerde ontwikkelcertificaat. De browser houdt zo één origin. De Identity-cookie is `Secure`, `HttpOnly`, hostgebonden en `SameSite=Strict`. De frontend bewaart geen inloggegevens in browseropslag.
+Controleer na de eerste publicatie registratie, login, logout en rollen. Probeer beide lijsten, detailpagina's en CRUD. Bewaar de runlink en de URL en titel van een project of blogpost. Commit en push daarna een kleine zichtbare tekstwijziging. Start dezelfde workflow opnieuw met `deploy` aangevinkt. Bewaar de link naar die tweede run en controleer live de aangepaste tekst en de bewaarde detail-URL.
 
-Serveer bij deployment de frontend en `/api` bij voorkeur via dezelfde HTTPS-origin en configureer de server om frontend-routes terug te laten vallen op `index.html`. Gebruik een geldig productiecertificaat en controleer cookie-instellingen, proxyheaders en Data Protection-sleutels. Voeg server-side CSRF-validatie toe voor cookiegebonden mutaties, bijvoorbeeld een antiforgerytoken dat React meestuurt als header. Bij afzonderlijke origins moeten de toegestane origins, credentials en het SameSite-beleid expliciet worden ingericht.
+## Tests
 
-## Build en tests
-
-Verkorte uitvoer van de lokale controle staat hieronder. Voer `npm run build` uit vanuit `frontend` en `dotnet test` vanuit `backend`. Het [xUnit-project](backend/tests/WpfwApi.Tests) gebruikt tijdelijke databases op `localhost\SQLEXPRESS` voor de HTTP-integratietests. De testgebruiker moet die databases kunnen aanmaken en verwijderen.
-
-```text
-npm run build
-vite v8.4.1 building client environment for production...
-✓ 28 modules transformed.
-✓ built in 336ms
-
-dotnet test
-Passed!  - Failed:     0, Passed:    41, Skipped:     0, Total:    41
-```
+Voer `dotnet test backend/WpfwApi.slnx` uit vanuit de repository. De integratietests gebruiken standaard SQL Server Express. Stel `WPFW_TEST_SQL` in om een andere SQL Server te gebruiken. Het testaccount moet tijdelijke databases kunnen maken en verwijderen. Voer voor de frontend `npm run build` uit vanuit `frontend`.

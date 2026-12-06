@@ -15,8 +15,7 @@ public sealed class SqlServerCrudTests
     [Trait("Category", "SqlServer")]
     public async Task ProjectAndBlogPost_CrudSurvivesApplicationRestart(string role)
     {
-        var databaseName = $"WpfwPortfolioTests_{Guid.NewGuid():N}";
-        var connectionString = $"Server=localhost\\SQLEXPRESS;Database={databaseName};Trusted_Connection=True;TrustServerCertificate=True";
+        var connectionString = TestDatabase.CreateConnectionString();
         ApiFactory? activeFactory = null;
 
         try

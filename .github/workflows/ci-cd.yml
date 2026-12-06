@@ -1,0 +1,116 @@
+name: Portfolio CI en publicatie
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Publiceer de gecontroleerde commit op Azure
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portfolio-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: backend/global.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Start tijdelijke SQL Server
+        run: |
+          export MSSQL_SA_PASSWORD="CiSqlA1!$(openssl rand -hex 18)"
+          echo "::add-mask::$MSSQL_SA_PASSWORD"
+          docker run -d --name test-sql -p 127.0.0.1:1433:1433 \
+            -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD \
+            mcr.microsoft.com/mssql/server:2022-latest
+          for i in {1..40}; do
+            if docker exec -e "SQLCMDPASSWORD=$MSSQL_SA_PASSWORD" test-sql \
+              /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -Q 'SELECT 1' > /dev/null 2>&1; then
+              echo "WPFW_TEST_SQL=Server=127.0.0.1,1433;User ID=sa;Password=$MSSQL_SA_PASSWORD;Encrypt=True;TrustServerCertificate=True" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1
+      - run: dotnet test backend/WpfwApi.slnx -c Release
+      - name: React-productiebuild
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && inputs.deploy == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ACR_NAME: ${{ vars.ACR_NAME }}
+      ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Push beide images met de commit als tag
+        run: |
+          az acr login --name "$ACR_NAME"
+          for entry in "backend portfolio-api" "frontend portfolio-web"; do
+            read -r context image <<< "$entry"
+            ref="$ACR_LOGIN_SERVER/$image:$GITHUB_SHA"
+            docker build --pull -t "$ref" "$context"
+            docker push "$ref"
+          done
+
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      API_APP: ${{ vars.AZURE_API_APP }}
+      WEB_APP: ${{ vars.AZURE_WEB_APP }}
+    steps:
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Werk API en frontend bij
+        run: |
+          az extension add --name containerapp --upgrade --only-show-errors
+          az containerapp update -g "$RESOURCE_GROUP" -n "$API_APP" \
+            --image "$ACR_LOGIN_SERVER/portfolio-api:$GITHUB_SHA" --only-show-errors -o none
+          az containerapp update -g "$RESOURCE_GROUP" -n "$WEB_APP" \
+            --image "$ACR_LOGIN_SERVER/portfolio-web:$GITHUB_SHA" --only-show-errors -o none
+      - name: Controleer de site en API via HTTPS
+        run: |
+          host=$(az containerapp show -g "$RESOURCE_GROUP" -n "$WEB_APP" --query properties.configuration.ingress.fqdn -o tsv)
+          curl -fsS --retry 12 --retry-all-errors --retry-delay 5 --max-time 25 "https://$host/" > /dev/null
+          for resource in projects blogposts; do
+            curl -fsS --retry 12 --retry-all-errors --retry-delay 5 --max-time 25 "https://$host/api/$resource" | jq -e 'type == "array"' > /dev/null
+          done
+          echo "Website: https://$host/" >> "$GITHUB_STEP_SUMMARY"
