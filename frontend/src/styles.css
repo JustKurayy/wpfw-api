@@ -15,6 +15,8 @@ header { background: white; border-bottom: 1px solid #d5dae1; }
 nav a[aria-current] { font-weight: 700; }
 .account { margin-left: auto; overflow-wrap: anywhere; }
 main { padding-block: 2rem; }
+.site-footer { max-width: 62rem; margin-inline: auto; padding: 0 1.25rem 1rem; color: #465466; }
+.site-footer p { border-top: 1px solid #d5dae1; padding-top: .75rem; margin: 0; }
 h1 { margin: 0 0 1rem; font-size: 2rem; }
 article { margin-top: 1rem; }
 section { margin-block: 1rem; }

@@ -89,6 +89,9 @@ export default function App() {
           <Route path="*" element={<><h1>Pagina niet gevonden</h1><Link to="/">Naar het overzicht</Link></>} />
         </Routes>
       </main>
+      <footer className="site-footer">
+        <p>WPFW Portfolio op Azure</p>
+      </footer>
     </>
   )
 }

@@ -67,12 +67,12 @@ GitHub Actions -- tests en build --> ACR (portfolio-web en portfolio-api, tag = 
                                       | beide images
                                       v
 Browser == HTTPS ==> web (publieke Container App)
-                       | /api via HTTPS
+                       | /api via het versleutelde interne netwerk
                        v
                      api (interne Container App) == SQL via TLS ==> Azure SQL Database
 ```
 
-- **Eén publieke origin.** Nginx serveert de React-productiebuild, stuurt `/api` door en zorgt dat rechtstreeks openen van een detailpagina bij React Router uitkomt. In Azure dwingt de publieke ingress HTTPS af en gebruikt Nginx het interne HTTPS-adres van de API.
+- **Eén publieke origin.** Nginx serveert de React-productiebuild, stuurt `/api` door en zorgt dat rechtstreeks openen van een detailpagina bij React Router uitkomt. De publieke ingress dwingt HTTPS af. Nginx gebruikt de interne servicenaam van de API. Azure Container Apps versleutelt het verkeer tussen de apps met peer-to-peer TLS.
 - **Opslag buiten de applicatiecontainers.** Dezelfde SQL Server-provider en EF Core-migraties werken lokaal en op Azure SQL. Nieuwe revisies gebruiken dezelfde database. Lokaal bewaart het Compose-volume de data buiten de SQL Server-container.
 - **Identity en CSRF.** Identity kent nieuw geregistreerde accounts de rol Gast toe en gebruikt een cookie met `Secure`, `HttpOnly` en `SameSite=Strict`. De API-client haalt bij schrijfacties een token op via `GET /api/security/csrf` en voegt `X-CSRF-TOKEN` toe. De API controleert het token en de antiforgery-cookie. De autorisatiepolicy geeft 401 zonder sessie of 403 bij onvoldoende rechten. Na een revisiewissel kan opnieuw aanmelden nodig zijn.
 
@@ -80,11 +80,11 @@ Browser == HTTPS ==> web (publieke Container App)
 
 Gebruik één resource group. Controleer in je studentenabonnement vooraf de regio, rechten en het tegoed. Kies waar beschikbaar de [gratis Azure SQL-optie](https://learn.microsoft.com/azure/azure-sql/database/free-offer) en automatische pauze zodra het gratis tegoed is verbruikt. Een ACR Basic-registry kan kosten maken. Container Apps kan met een minimum van nul replica's terugschalen.
 
-1. Maak een Azure Container Registry met Basic en RBAC-registrymachtigingen. Maak een Container Apps-omgeving voor beide apps. Gebruik Consumption, per app minimaal 0 en maximaal 1 replica.
-2. Maak twee Container Apps met een tijdelijke image op poort 8080, bijvoorbeeld `mcr.microsoft.com/dotnet/samples:aspnetapp`. Geef de API interne ingress op 8080 en de frontend externe ingress op 8080. Houd onveilig HTTP-verkeer uitgeschakeld. Stel voor de frontend `API_UPSTREAM=https://<interne-fqdn-van-de-api>` in. Stel voor de API `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` in.
-3. Maak een beheerde Azure SQL Database. Beperk de SQL-firewall tot de uitgaande IP-adressen van de API-app en eventueel tijdelijk je eigen publieke IP. Stel in de API-app het secret `portfolio-db` in met de Azure SQL-connectionstring, inclusief `Encrypt=True;TrustServerCertificate=False`. Verwijs ernaar via de omgevingsvariabele `ConnectionStrings__PortfolioDatabase` met waarde `secretref:portfolio-db`.
+1. Maak een Azure Container Registry met Basic en RBAC-registrymachtigingen. Maak een Container Apps-omgeving van het type Workload Profiles. Gebruik het Consumption-profiel met per app minimaal 0 en maximaal 1 replica.
+2. Schakel [peer-to-peer-encryptie](https://learn.microsoft.com/azure/container-apps/ingress-environment-configuration#peer-to-peer-encryption-in-the-azure-container-apps-environment) in op de omgeving. Maak twee Container Apps met een tijdelijke image op poort 8080, bijvoorbeeld `mcr.microsoft.com/dotnet/samples:aspnetapp`. Geef de API interne ingress op 8080 en de frontend externe ingress op 8080. Houd onveilig publiek HTTP-verkeer uitgeschakeld. Stel voor de frontend `API_UPSTREAM=http://<naam-van-de-api-app>` in. Stel voor de API `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` in.
+3. Maak een beheerde Azure SQL Database. Voeg voor de migratie tijdelijk je publieke IP toe aan de SQL-firewall. De gekozen Consumption-omgeving geeft geen vaste uitgaande IP-lijst terug. Voor de demo staat toegang vanuit Azure-services aan. De API gebruikt een afzonderlijke databasegebruiker met `db_datareader` en `db_datawriter`. Stel in de API-app het secret `portfolio-db` in met de Azure SQL-connectionstring, inclusief `Encrypt=True;TrustServerCertificate=False`. Verwijs ernaar via de omgevingsvariabele `ConnectionStrings__PortfolioDatabase` met waarde `secretref:portfolio-db`.
 4. Geef de apps via een managed identity de rol `AcrPull` op de registry. Selecteer de identiteit bij de registryconfiguratie van beide apps. Zie [managed identity voor image pull](https://learn.microsoft.com/azure/container-apps/managed-identity-image-pull).
-5. Maak een tweede user-assigned managed identity voor GitHub Actions. Maak een federated credential met issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange` en subject `repo:JustKurayy/wpfw-api:ref:refs/heads/main`. Geef die identiteit `AcrPush` op ACR en `Container Apps Contributor` op de twee apps of op de resource group. Stel de repositoryvariabelen hieronder in.
+5. Maak een tweede user-assigned managed identity voor GitHub Actions. Maak een federated credential met issuer `https://token.actions.githubusercontent.com` en audience `api://AzureADTokenExchange`. Het subject moet overeenkomen met de claim uit de Azure-loginlog van GitHub Actions. Voor deze repository is dat `repo:JustKurayy@113607093/wpfw-api@1434189238:ref:refs/heads/main`. Geef die identiteit `AcrPush` op ACR en `Container Apps Contributor` op de twee apps of op de resource group. Stel de repositoryvariabelen hieronder in.
 
 | GitHub Actions-variabele | Waarde |
 | --- | --- |
